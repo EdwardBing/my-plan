@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>我的周计划打卡</title>
+<style>
+  :root{
+    --bg:#f5f7fb; --card:#ffffff; --ink:#1f2937; --sub:#6b7280;
+    --line:#e5e7eb; --brand:#2563eb; --brand2:#10b981; --warn:#f59e0b;
+    --done:#d1fae5; --doneInk:#065f46;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;
+       background:var(--bg);color:var(--ink);padding:16px;max-width:860px;margin:0 auto;}
+  h1{font-size:20px;margin:0 0 4px}
+  .sub{color:var(--sub);font-size:13px;margin-bottom:14px}
+  .topbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+  .pill{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:8px 14px;font-size:13px;cursor:pointer}
+  .pill.active{background:var(--brand);color:#fff;border-color:var(--brand)}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+  .stat .n{font-size:20px;font-weight:700}
+  .stat .l{font-size:12px;color:var(--sub)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px}
+  .card h2{font-size:16px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+  .badge{font-size:11px;padding:2px 8px;border-radius:999px;background:#eef2ff;color:#3730a3}
+  .badge.gym{background:#ecfdf5;color:#065f46}
+  .badge.rest{background:#fef3c7;color:#92400e}
+  .item{display:flex;align-items:flex-start;gap:10px;padding:10px 0;border-bottom:1px dashed var(--line)}
+  .item:last-child{border-bottom:none}
+  .item input{width:18px;height:18px;margin-top:2px;accent-color:var(--brand2);cursor:pointer;flex:none}
+  .item.done{background:var(--done);border-radius:8px;padding:10px}
+  .item.done .txt{color:var(--doneInk);text-decoration:line-through}
+  .txt{font-size:14px;line-height:1.5}
+  .time{font-size:12px;color:var(--sub);margin-bottom:2px}
+  .pts{font-size:12px;color:var(--brand);margin-left:auto;white-space:nowrap}
+  .gym-detail{font-size:12px;color:var(--sub);margin-top:4px;line-height:1.5}
+  .foot{font-size:12px;color:var(--sub);line-height:1.6}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111827;color:#fff;
+         padding:10px 16px;border-radius:999px;font-size:13px;opacity:0;transition:.25s;pointer-events:none}
+  .toast.show{opacity:1}
+  .reward{background:linear-gradient(135deg,#fef3c7,#fde68a);border-color:#f59e0b}
+  .reset{margin-top:8px;background:none;border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:12px;color:var(--sub);cursor:pointer}
+  @media(max-width:600px){.stats{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+
+<h1>我的周计划打卡</h1>
+<details style="margin:12px 0 18px;font-size:14px">
+<summary style="cursor:pointer;color:var(--brand)">云同步设置 · <span id="status">仅本机</span></summary>
+<p class="foot">首次创建留空 ID，其他设备填写同一个 ID。Secret Gist 持链接可读。仅在可信设备和可信网页输入令牌。</p>
+<label>Gist ID<input id="gid" autocomplete="off" style="display:block;width:100%;padding:10px;font-size:16px"></label>
+<label>GitHub Token<input id="pat" type="password" autocomplete="off" style="display:block;width:100%;padding:10px;font-size:16px"></label>
+<p><label><input id="remember" type="checkbox"> 在此浏览器明文记住令牌（同源网页可读）</label></p>
+<button class="pill active" id="connect">创建 / 连接</button>
+<button class="pill" onclick="sync()">立即同步</button>
+<button class="pill" id="forget">清除令牌</button>
+<p><button class="reset" onclick="backup()">导出备份</button>
+<label class="reset">导入备份<input type="file" hidden accept=".json" onchange="restore(this)"></label></p>
+</details>
+
+<div class="topbar" id="days"></div>
+
+<div class="stats">
+  <div class="stat"><div class="n" id="sTotal">0</div><div class="l">本周积分</div></div>
+  <div class="stat"><div class="n" id="sDays">0/7</div><div class="l">本周打卡天数</div></div>
+  <div class="stat"><div class="n" id="sStreak">0</div><div class="l">连续天数</div></div>
+  <div class="stat"><div class="n" id="sMakeup">1</div><div class="l">本周补卡余量</div></div>
+</div>
+
+<div class="card" id="dayCard">
+  <h2 id="dayTitle"></h2>
+  <div id="dayItems"></div>
+</div>
+
+<div class="card reward" id="rewardCard" style="display:none">
+  <h2>🎁 奖励触发</h2>
+  <div class="txt" id="rewardText"></div>
+</div>
+
+<div class="card">
+  <h2>规则</h2>
+  <div class="foot">
+    · 完成“当日最小动作”即算当天打卡成功（√），不是完成所有项才算。<br>
+    · 积分：每勾选一项 +10；当天全部勾完额外 +20 全勤分。<br>
+    · 连续 7 天 → 触发小奖励；断链每周可补卡 1 次，不重开。<br>
+    · 保底日（周五）只做英语 10min 也算打卡成功。<br>
+    · 连接后，打卡、补卡和重置都会同步到其他设备。
+  </div>
+  <button class="reset" onclick="makeup()">标记已补卡</button>
+  <button class="reset" onclick="resetWeek()">重置本周数据</button>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const DAYS = ["周一","周二","周三","周四","周五","周六","周日"];
+
+// 每天计划：每项含 id, time, text, pts, min(是否最小动作), gym(是否健身), detail
+const PLAN = {
+  "周一":[
+    {id:"m1",time:"09:00–09:30",text:"通勤英语听力（耳机跟读）",pts:10},
+    {id:"m2",time:"09:30–09:40",text:"到公司英语10min（高频词/工作短句）",pts:10},
+    {id:"m3",time:"20:00–20:30",text:"高效陪娃（手机放远）",pts:10},
+    {id:"m4",time:"20:40–21:25",text:"CPA会计45min（1知识点+3题）",pts:10,min:true},
+    {id:"m5",time:"21:35–21:50",text:"英语复习15min",pts:10},
+    {id:"m6",time:"21:50–22:00",text:"打卡+收尾",pts:10}
+  ],
+  "周二":[
+    {id:"t1",time:"09:00–09:45",text:"通勤听力+到公司英语10min",pts:10},
+    {id:"t2",time:"20:00–20:30",text:"高效陪娃",pts:10},
+    {id:"t3",time:"20:30–20:50",text:"健身20min（上肢+腹）",pts:10,min:true,gym:true,
+      detail:"俯卧撑3×8–12 → 弹力带划船3×12 → 平板支撑3×30s → 死虫式3×10/侧（休45s）"},
+    {id:"t4",time:"21:00–21:30",text:"CPA审计30min（1节+3条要点）",pts:10},
+    {id:"t5",time:"21:30–21:40",text:"英语复习10min",pts:10},
+    {id:"t6",time:"21:40–22:00",text:"打卡+收尾",pts:10}
+  ],
+  "周三":[
+    {id:"w1",time:"09:00–09:45",text:"通勤听力+到公司英语10min",pts:10},
+    {id:"w2",time:"20:00–20:30",text:"高效陪娃",pts:10},
+    {id:"w3",time:"20:40–21:25",text:"CPA会计45min（新知识点+3题）",pts:10,min:true},
+    {id:"w4",time:"21:35–21:50",text:"英语复习15min",pts:10},
+    {id:"w5",time:"21:50–22:00",text:"打卡",pts:10}
+  ],
+  "周四":[
+    {id:"h1",time:"09:00–09:45",text:"通勤听力+到公司英语10min",pts:10},
+    {id:"h2",time:"20:00–20:30",text:"高效陪娃",pts:10},
+    {id:"h3",time:"20:30–20:50",text:"健身20min（臀+腹）",pts:10,min:true,gym:true,
+      detail:"深蹲3×12 → 臀桥3×15 → 箭步蹲3×10/侧 → 平板支撑3×30s（休45s）"},
+    {id:"h4",time:"21:00–21:30",text:"CPA审计30min（1节+3条要点）",pts:10},
+    {id:"h5",time:"21:30–21:40",text:"英语复习10min",pts:10},
+    {id:"h6",time:"21:40–22:00",text:"打卡",pts:10}
+  ],
+  "周五":[
+    {id:"f1",time:"09:00–09:45",text:"通勤听力+到公司英语10min",pts:10},
+    {id:"f2",time:"20:00–20:30",text:"高效陪娃",pts:10},
+    {id:"f3",time:"20:40–21:25",text:"CPA会计/错题45min（只复盘本周错题）",pts:10},
+    {id:"f4",time:"21:35–21:50",text:"英语15min（保底日：只做这项也算打卡）",pts:10,min:true},
+    {id:"f5",time:"21:50–22:00",text:"打卡",pts:10}
+  ],
+  "周六":[
+    {id:"s1",time:"09:00–09:30",text:"英语听力30min",pts:10},
+    {id:"s2",time:"09:30–10:30",text:"CPA会计60min",pts:10,min:true},
+    {id:"s3",time:"10:45–11:30",text:"CPA做题45min",pts:10},
+    {id:"s4",time:"17:00–17:25",text:"健身25min（全身）",pts:10,min:true,gym:true,
+      detail:"深蹲3×12 → 俯卧撑3×10 → 臀桥3×15 → 哑铃划船3×12 → 平板支撑3×40s（休60s）"},
+    {id:"s5",time:"20:00–20:30",text:"高效陪娃",pts:10},
+    {id:"s6",time:"20:30–21:00",text:"英语15min+打卡",pts:10}
+  ],
+  "周日":[
+    {id:"u1",time:"09:00–09:30",text:"英语听力30min",pts:10},
+    {id:"u2",time:"09:30–10:30",text:"CPA审计60min",pts:10,min:true},
+    {id:"u3",time:"10:45–11:30",text:"CPA错题45min",pts:10},
+    {id:"u4",time:"20:00–20:30",text:"高效陪娃",pts:10},
+    {id:"u5",time:"20:30–21:00",text:"英语15min+打卡",pts:10},
+    {id:"u6",time:"21:00–21:15",text:"周复盘10min（打卡天数+下周最小动作）",pts:10}
+  ]
+};
+
+const KEY = "weeklyPlanData_v1";
+let state = load();
+let activeDay = DAYS[new Date().getDay()===0?6:new Date().getDay()-1];
+
+function load(){
+  const raw = localStorage.getItem(KEY);
+  if(raw) return JSON.parse(raw);
+  return {checks:{}, makeupUsed:false, streakBase:0};
+}
+const el=id=>document.getElementById(id);
+const keys=[...Object.values(PLAN).flat().map(i=>i.id),'makeupUsed','streakBase'];
+const device=localStorage.getItem(KEY+'device') || crypto.randomUUID();
+localStorage.setItem(KEY+'device',device);
+const filename='plan-'+device+'.json';
+let records=JSON.parse(localStorage.getItem(KEY+'records')||'{}');
+let gid=el('gid').value=localStorage.getItem(KEY+'gid')||'';
+let token=localStorage.getItem(KEY+'token')||'';
+el('remember').checked=!!token;
+let busy=false,timer;
+function statusText(s){el('status').textContent=s}
+function value(k){
+  return k==='streakBase'||k==='makeupUsed'?state[k]:DAYS.some(d=>isChecked(d,k));
+}
+function persist(){
+  localStorage.setItem(KEY+'records',JSON.stringify(records));
+  localStorage.setItem(KEY,JSON.stringify(state));
+}
+function save(all=false){
+  const time=Math.max(Date.now(),...Object.values(records).map(r=>r.t+1));
+  for(const k of keys){
+    const v=value(k);
+    if(all || v!==(records[k]?.v??(k==='streakBase'?0:false))) records[k]={v,t:time,d:device};
+  }
+  persist();
+  if(token && gid){
+    statusText('本机已保存，待同步');
+    clearTimeout(timer);timer=setTimeout(()=>sync(),700);
+  }
+}
+function merge(files){
+  const next={...records};
+  let found=false;
+  for(const [name,file] of Object.entries(files)){
+    if(!/^plan-[a-f0-9-]+\.json$/.test(name)) continue;
+    const data=JSON.parse(file.content);
+    if(data.version!==1 || !data.records) throw Error('云端格式错误');
+    found=true;
+    for(const k of keys){
+      const r=data.records[k],old=next[k];
+      if(!r) continue;
+      if(!Number.isSafeInteger(r.t)||typeof r.d!=='string'||(k==='streakBase'?!Number.isSafeInteger(r.v):typeof r.v!=='boolean')) throw Error('记录异常');
+      if(!old||r.t>old.t||(r.t===old.t&&r.d>old.d)) next[k]=r;
+    }
+  }
+  if(!found) throw Error('请填写本页面创建的 Gist ID');
+  records=next;
+  for(const day of DAYS){
+    state.checks[day]={};
+    for(const item of PLAN[day]) if(records[item.id]?.v) state.checks[day][item.id]=true;
+  }
+  state.makeupUsed=records.makeupUsed?.v??false;
+  state.streakBase=records.streakBase?.v??0;
+  persist();render();
+}
+async function api(id,method,body){
+  const res=await fetch('https://api.github.com/gists'+(id?'/'+id:''),{
+    method,cache:'no-store',signal:AbortSignal.timeout(20000),
+    headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+    body:JSON.stringify(body)
+  });
+  if(!res.ok) throw Error('GitHub '+res.status+'，检查令牌权限和 ID');
+  return res.json();
+}
+const content=()=>JSON.stringify({version:1,records});
+async function sync(create=false){
+  if(busy)return;
+  if(!token||(!gid&&!create))return statusText('请先连接');
+  busy=true;
+  for(const k of ['connect','forget','gid','pat','remember'])el(k).disabled=true;
+  statusText('同步中…');
+  try{
+    let sent;
+    if(create){
+      sent=content();
+      const result=await api('','POST',{public:false,description:'Weekly plan',files:{[filename]:{content:sent}}});
+      gid=el('gid').value=result.id;
+    }else{
+      const result=await api(gid,'GET');
+      if(result.public||result.truncated)throw Error('请使用专用 Secret Gist');
+      merge(result.files);
+      sent=content();
+      if(result.files[filename]?.content!==sent)
+        await api(gid,'PATCH',{files:{[filename]:{content:sent}}});
+    }
+    localStorage.setItem(KEY+'gid',gid);
+    if(el('remember').checked)localStorage.setItem(KEY+'token',token);
+    if(sent!==content()){statusText('待同步');setTimeout(()=>sync(),800)}
+    else statusText('已同步 '+new Date().toLocaleTimeString());
+  }catch(e){statusText('未同步 · '+(e instanceof TypeError?'检查网络连接':e.message))}
+  finally{
+    busy=false;
+    for(const k of ['connect','forget','gid','pat','remember'])el(k).disabled=false;
+  }
+}
+el('connect').onclick=()=>{
+  const id=el('gid').value.trim();
+  if(id&&!/^[a-f0-9]{20,40}$/i.test(id))return alert('请只填写 Gist ID');
+  const input=el('pat').value.trim();
+  if(!input&&!token)return alert('请输入令牌');
+  if(id!==gid&&!confirm(id?'合并本机和云端记录并上传？':'创建 Secret Gist 并上传本机记录？'))return;
+  token=input||token;gid=id;el('pat').value='';
+  localStorage.removeItem(KEY+'token');
+  sync(!id);
+};
+el('remember').onchange=()=>{if(!el('remember').checked)localStorage.removeItem(KEY+'token')};
+el('forget').onclick=()=>{
+  token='';el('pat').value='';el('remember').checked=false;
+  localStorage.removeItem(KEY+'token');statusText('仅本机');
+};
+function backup(){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify({state})],{type:'application/json'}));
+  a.download='weekly-plan.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+}
+async function restore(input){
+  try{
+    const raw=JSON.parse(await input.files[0].text()),s=raw.state||raw;
+    if(!s.checks||typeof s.checks!=='object'||Array.isArray(s.checks)||!Number.isSafeInteger(s.streakBase)||typeof s.makeupUsed!=='boolean')throw Error();
+    if(!confirm('覆盖本机记录并同步到已连接的设备？'))return;
+    state={checks:{},makeupUsed:s.makeupUsed,streakBase:s.streakBase};
+    for(const d of DAYS)for(const i of PLAN[d])if(s.checks[d]?.[i.id]===true)(state.checks[d]??={})[i.id]=true;
+    save(true);render();
+  }catch{alert('无法导入备份')}
+  finally{input.value=''}
+}
+
+function isChecked(day,id){ return !!(state.checks[day] && state.checks[day][id]); }
+
+function toggle(day,id){
+  if(!state.checks[day]) state.checks[day]={};
+  state.checks[day][id] = !state.checks[day][id];
+  if(!state.checks[day][id]) delete state.checks[day][id];
+  save(); render();
+}
+
+function dayDone(day){
+  const items = PLAN[day];
+  return items.some(it => it.min && isChecked(day,it.id));
+}
+function dayAllDone(day){
+  return PLAN[day].every(it => isChecked(day,it.id));
+}
+function dayPoints(day){
+  let p=0;
+  PLAN[day].forEach(it=>{ if(isChecked(day,it.id)) p+=it.pts; });
+  if(dayAllDone(day)) p+=20;
+  return p;
+}
+function weekTotal(){ return DAYS.reduce((s,d)=>s+dayPoints(d),0); }
+function weekDoneDays(){ return DAYS.filter(d=>dayDone(d)).length; }
+
+// 连续天数：从今天往前数（以“当天完成最小动作”为准）
+function streak(){
+  const order = ["周一","周二","周三","周四","周五","周六","周日"];
+  let idx = order.indexOf(activeDay);
+  let count = 0;
+  for(let i=idx;i>=0;i--){
+    if(dayDone(order[i])) count++; else break;
+  }
+  return count + state.streakBase;
+}
+
+function renderDays(){
+  const el = document.getElementById("days");
+  el.innerHTML = "";
+  DAYS.forEach(d=>{
+    const b = document.createElement("button");
+    b.className = "pill" + (d===activeDay?" active":"");
+    b.textContent = d + (dayDone(d)?" ✓":"");
+    b.onclick = ()=>{ activeDay=d; render(); };
+    el.appendChild(b);
+  });
+}
+
+function renderDay(){
+  const title = document.getElementById("dayTitle");
+  const box = document.getElementById("dayItems");
+  const day = activeDay;
+  const isGym = PLAN[day].some(it=>it.gym);
+  const isRest = day==="周五";
+  title.innerHTML = day + " 计划 " +
+    (isGym?'<span class="badge gym">健身日</span>':'') +
+    (isRest?'<span class="badge rest">保底日</span>':'');
+  box.innerHTML = "";
+  PLAN[day].forEach(it=>{
+    const done = isChecked(day,it.id);
+    const div = document.createElement("div");
+    div.className = "item" + (done?" done":"");
+    div.innerHTML = `
+      <input type="checkbox" ${done?"checked":""} onchange="toggle('${day}','${it.id}')">
+      <div style="flex:1">
+        <div class="time">${it.time}</div>
+        <div class="txt">${it.text} ${it.min?'<span class="badge">最小动作</span>':''}</div>
+        ${it.detail?`<div class="gym-detail">${it.detail}</div>`:''}
+      </div>
+      <div class="pts">+${it.pts}</div>
+    `;
+    box.appendChild(div);
+  });
+}
+
+function renderStats(){
+  document.getElementById("sTotal").textContent = weekTotal();
+  document.getElementById("sDays").textContent = weekDoneDays()+"/7";
+  document.getElementById("sStreak").textContent = streak();
+  document.getElementById("sMakeup").textContent = state.makeupUsed?"0":"1";
+  const rc = document.getElementById("rewardCard");
+  if(streak()>=7){
+    rc.style.display="block";
+    document.getElementById("rewardText").textContent =
+      "连续 "+streak()+" 天！触发一次小奖励（想吃的/小物/半天自由）。奖励后建议在下方重置本周数据开始新周期。";
+  } else rc.style.display="none";
+}
+
+function render(){ renderDays(); renderDay(); renderStats(); }
+
+function resetWeek(){
+  if(!confirm("重置本周全部记录？该操作也会同步到云端。")) return;
+  const s = streak();
+  state = {checks:{}, makeupUsed:false, streakBase: s>=7?0:s};
+  save(true); render();
+}
+
+// 补卡：标记本周已用（实际补卡=手动勾上当天最小动作）
+// 这里只做提示，不自动勾，避免替用户做决定
+document.addEventListener("keydown",e=>{
+  if(e.key==="m" && e.target.tagName!=='INPUT') makeup();
+});
+function makeup(){state.makeupUsed=true;save();render();toast("已标记本周补卡使用")}
+
+function toast(msg){
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.classList.add("show");
+  setTimeout(()=>t.classList.remove("show"),1600);
+}
+
+function refresh(){if(token&&gid&&!document.hidden)sync()}
+window.addEventListener('online',refresh);
+document.addEventListener('visibilitychange',refresh);
+setInterval(refresh,30000);
+if(!localStorage.getItem(KEY+'records'))save();
+if(gid&&!token)statusText('需重新输入令牌');
+render();refresh();
+</script>
+</body>
+</html>
