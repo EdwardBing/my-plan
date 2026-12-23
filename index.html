@@ -177,7 +177,7 @@ let records=JSON.parse(localStorage.getItem(KEY+'records')||'{}');
 let gid=el('gid').value=localStorage.getItem(KEY+'gid')||'';
 let token=localStorage.getItem(KEY+'token')||'';
 el('remember').checked=!!token;
-let busy=false,timer;
+let busy=false,pending=false;
 function statusText(s){el('status').textContent=s}
 function value(k){
   return k==='streakBase'||k==='makeupUsed'?state[k]:DAYS.some(d=>isChecked(d,k));
@@ -195,7 +195,8 @@ function save(all=false){
   persist();
   if(token && gid){
     statusText('本机已保存，待同步');
-    clearTimeout(timer);timer=setTimeout(()=>sync(),700);
+    if(busy) pending=true;
+    else sync();
   }
 }
 function merge(files){
@@ -214,6 +215,7 @@ function merge(files){
     }
   }
   if(!found) throw Error('请填写本页面创建的 Gist ID');
+  if(JSON.stringify(next)===JSON.stringify(records))return;
   records=next;
   for(const day of DAYS){
     state.checks[day]={};
@@ -255,12 +257,17 @@ async function sync(create=false){
     }
     localStorage.setItem(KEY+'gid',gid);
     if(el('remember').checked)localStorage.setItem(KEY+'token',token);
-    if(sent!==content()){statusText('待同步');setTimeout(()=>sync(),800)}
+    pending=sent!==content();
+    if(pending)statusText('待同步');
     else statusText('已同步 '+new Date().toLocaleTimeString());
   }catch(e){statusText('未同步 · '+(e instanceof TypeError?'检查网络连接':e.message))}
   finally{
     busy=false;
     for(const k of ['connect','forget','gid','pat','remember'])el(k).disabled=false;
+    if(pending){
+      pending=false;
+      sync();
+    }
   }
 }
 el('connect').onclick=()=>{
@@ -408,7 +415,7 @@ function toast(msg){
 function refresh(){if(token&&gid&&!document.hidden)sync()}
 window.addEventListener('online',refresh);
 document.addEventListener('visibilitychange',refresh);
-setInterval(refresh,30000);
+setInterval(refresh,5000);
 if(!localStorage.getItem(KEY+'records'))save();
 if(gid&&!token)statusText('需重新输入令牌');
 render();refresh();
